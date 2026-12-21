@@ -132,7 +132,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             sendResponse({ errorMessage: "An unexpected error occurred. Please try again." });
           }
         } else {  // gemini key
-          const validationUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite-preview-02-05:generateContent?key=${decryptedKey}`; // API key in URL (less secure!)
+          const validationUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${decryptedKey}`; // API key in URL (less secure!)
 
           const validationData = {
             "contents": [
@@ -548,7 +548,7 @@ async function showText(storedVariable, tabId) {
 
     try {
       const apiKey = storedVariable;
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite-preview-02-05:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${apiKey}`;
 
       const data = {
         "contents": [
