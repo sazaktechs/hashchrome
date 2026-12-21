@@ -224,7 +224,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (/^sk-proj-[A-Za-z0-9_-]{30,}$/.test(apiKeyValue)) {
           model = "gpt-4o-mini";
         } else if (/^[a-zA-Z0-9]{30,}$/.test(apiKeyValue)) {
-          model = "gemini-2.0-flash-lite-preview-02-05";
+          model = "gemini-flash-lite-latest";
         }
       } catch (error) {
       }
