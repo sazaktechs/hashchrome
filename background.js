@@ -366,7 +366,14 @@ async function showText(storedVariable, tabId) {
 
     if (activeElement) {
 
-      // 
+      // Never read a password, also when the site shows it as plain text ("show password") (#6)
+      const about = ['autocomplete', 'name', 'id'].map((x) => activeElement.getAttribute(x) || '').join(' ');
+      if (activeElement.tagName === "INPUT" && (activeElement.type === "password" || /passw|passcode|pwd|one-time-code/i.test(about))) {
+        chrome.runtime.sendMessage({ action: 'hideSpinner' });
+        chrome.runtime.sendMessage({ action: "showPopup", message: "HashChrome does not read password fields." });
+        return;
+      }
+
       if (activeElement.tagName === "TEXTAREA" || activeElement.tagName === "INPUT") {
         text = activeElement.value; // Return full text from input or textarea
         
