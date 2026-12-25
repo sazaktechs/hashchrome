@@ -448,7 +448,14 @@ async function proofreadInPage(apiKey) {
       if (!selected) place.selectNodeContents(element);
       getSelection().removeAllRanges();
       getSelection().addRange(place);
-      await new Promise((resolve) => setTimeout(resolve, 50)); // editors like the one of WhatsApp read the selection a moment later
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      await wait(50); // editors like the one of WhatsApp read the selection a moment later
+      // These editors keep their own copy of the text. They all know how to paste; others leave the event alone
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", corrected);
+      const pasted = !element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      if (pasted) await wait(150);
+      if (pasted && read() !== before) return;
     } else if (selected) element.setSelectionRange(start, end);
     else element.select();
     if (!document.execCommand("insertText", false, corrected) && !rich) {
