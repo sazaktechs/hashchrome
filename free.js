@@ -2,7 +2,8 @@
 (() => {
   const button = document.getElementById("useFree"),
     progress = document.getElementById("freeProgress"),
-    text = document.getElementById("freeText");
+    text = document.getElementById("freeText"),
+    setting = document.getElementById("freeSetting");
   // The same options as in background.js
   const languages = ["en", "de", "es", "fr", "ja"];
   const options = {
@@ -15,8 +16,9 @@
     const { apiKey } = await chrome.storage.local.get("apiKey");
     const status = "LanguageModel" in self ? await LanguageModel.availability(options) : "unavailable";
     button.hidden = progress.hidden = true;
+    setting.hidden = status !== "unavailable" || !!apiKey || !("LanguageModel" in self);
     if (status === "unavailable")
-      text.textContent = apiKey ? "" : "The free AI of Chrome does not run on this computer. HashChrome works here with your own API key.";
+      text.textContent = apiKey ? "" : "The free AI of Chrome is turned off or cannot run on this computer. Turn on \"Use on-device AI\" in Chrome's settings, or use your own API key.";
     else if (status === "available")
       text.textContent = apiKey
         ? "HashChrome uses your API key. Remove it to use the free AI of Chrome."
@@ -44,6 +46,8 @@
       text.textContent = "The download did not work. Please try again. It needs 22 GB of free disk space.";
     }
   });
+  // Chrome reports "unavailable" for a weak computer and for the setting that is off, and the setting can be off from the start
+  setting.addEventListener("click", () => chrome.tabs.create({ url: "chrome://settings/ai/onDeviceAi" }));
   chrome.storage.onChanged.addListener((changes) => changes.apiKey && show()); // a key was saved or removed
   show();
 })();

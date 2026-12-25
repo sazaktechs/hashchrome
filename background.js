@@ -238,7 +238,7 @@ const BUILT_IN_OPTIONS = {
   expectedInputs: [{ type: "text", languages: BUILT_IN_LANGUAGES }],
   expectedOutputs: [{ type: "text", languages: BUILT_IN_LANGUAGES }],
 };
-const NEEDS_KEY = "HashChrome needs an API key on this computer: Chrome's built-in AI does not run here.";
+const NEEDS_KEY = "Chrome's free AI is turned off or cannot run on this computer. Turn it on in Chrome's settings or add an API key.";
 
 async function builtInStatus() {
   return "LanguageModel" in self ? LanguageModel.availability(BUILT_IN_OPTIONS) : "unavailable";

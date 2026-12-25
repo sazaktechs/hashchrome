@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     # without a key: the model in Chrome
     worker.evaluate("() => chrome.storage.local.remove('apiKey')")
     before = len(sent)
-    for status, words in (("unavailable", "needs an API key"), ("downloadable", "Choose how"), ("downloading", "Choose how")):
+    for status, words in (("unavailable", "turned off or cannot run"), ("downloadable", "Choose how"), ("downloading", "Choose how")):
         worker.evaluate(FAKE, status)
         value, message, spinner = proofread("a")
         check(f"free, {status}: text untouched, message", value == "helo wrld" and words in message and not spinner, (value, message))
@@ -129,9 +129,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         return page, page.inner_text("#free")
 
     page, text = popup("unavailable", "not-here")
-    check("popup: says that this computer needs a key", "own API key" in text and not page.is_visible("#useFree"), text)
+    check("popup: says how to turn it on or to use a key", "own API key" in text and page.is_visible("#freeSetting") and not page.is_visible("#useFree"), text)
     page, text = popup("available", "ready")
-    check("popup: ready", "no key needed" in text and not page.is_visible("#useFree"), text)
+    check("popup: ready", "no key needed" in text and not page.is_visible("#useFree") and not page.is_visible("#freeSetting"), text)
     check("popup and background ask for the same model", page.evaluate("options") == background_options)
     page, text = popup("available", "own-key", "sk-proj-" + "a" * 40)
     check("popup: says that the own key is used", "uses your API key" in text, text)
