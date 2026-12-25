@@ -45,7 +45,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     c.route("https://generativelanguage.googleapis.com/**", answer)
     c.route("https://example.test/**", lambda r: r.fulfill(body=PAGE, content_type="text/html; charset=utf-8"))
     worker = c.service_workers[0] if c.service_workers else c.wait_for_event("serviceworker")
-    worker.evaluate("() => { chrome.action.openPopup = async () => {} }")  # the message stays in the storage, where the test reads it
+    c.wait_for_event("page", timeout=5000) if not any("popup.html" in x.url for x in c.pages) else None
+    check("the setup opens after the installation", any("popup.html" in x.url for x in c.pages))
+    worker.evaluate("() => { self.opened = 0; chrome.action.openPopup = async () => { opened++ } }")  # the message stays in the storage, where the test reads it
 
     def proofread(field, select=True):
         """returns (value after, message for the popup, spinner still there)"""
@@ -82,10 +84,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     # without a key: the model in Chrome
     worker.evaluate("() => chrome.storage.local.remove('apiKey')")
     before = len(sent)
-    for status, words in (("unavailable", "turned off or cannot run"), ("downloadable", "Choose how"), ("downloading", "Choose how")):
+    for status in ("unavailable", "downloadable", "downloading"):
         worker.evaluate(FAKE, status)
+        opened = worker.evaluate("opened")
         value, message, spinner = proofread("a")
-        check(f"free, {status}: text untouched, message", value == "helo wrld" and words in message and not spinner, (value, message))
+        check(f"free, {status}: text untouched, the popup opens", value == "helo wrld" and not message and worker.evaluate("opened") == opened + 1 and not spinner, (value, message))
     worker.evaluate(FAKE, "available")
     for field in READ + NEVER:
         asked = worker.evaluate("asked.length")
@@ -129,23 +132,30 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         return page, page.inner_text("#free")
 
     page, text = popup("unavailable", "not-here")
-    check("popup: says how to turn it on or to use a key", "own API key" in text and page.is_visible("#freeSetting") and not page.is_visible("#useFree"), text)
+    check("popup: says how to turn it on or to use a key", "Use on-device AI" in text and "needs an API key" in text and page.is_visible("#freeSetting") and not page.is_visible("#useFree"), text)
     page, text = popup("available", "ready")
-    check("popup: ready", "no key needed" in text and not page.is_visible("#useFree") and not page.is_visible("#freeSetting"), text)
+    check("popup: the key is hidden", not page.is_visible("#apiKeyInput") and page.is_visible("#key summary"))
+    check("popup: ready", "Ready!" in text and "+ Shift + K" in text and not page.is_visible("#useFree") and not page.is_visible("#freeSetting"), text)
     check("popup and background ask for the same model", page.evaluate("options") == background_options)
+    page, text = popup("downloading", "downloading")
+    check("popup: a download that is already running", "Downloading… This" in text and page.is_visible("#freeProgress") and not page.is_visible("#useFree"), text)
+    page.evaluate("LanguageModel.status = 'available'")
+    page.wait_for_timeout(2300)
+    check("popup: notices the end of it", "Ready!" in page.inner_text("#free"), page.inner_text("#free"))
     page, text = popup("available", "own-key", "sk-proj-" + "a" * 40)
-    check("popup: says that the own key is used", "uses your API key" in text, text)
+    check("popup: says that the own key is used", "with your API key" in text and page.is_visible("#removeApiKey"), text)
     page, text = popup("downloadable", "download")
     page.click("#useFree")
     page.wait_for_timeout(200)
     check("popup: shows the download", page.is_visible("#freeProgress") and page.evaluate("freeProgress.value") > 0)
     page.wait_for_timeout(1100)
-    check("popup: ready after the download", "no key needed" in page.inner_text("#free") and not page.is_visible("#freeProgress"), page.inner_text("#free"))
+    check("popup: ready after the download", "Ready!" in page.inner_text("#free") and not page.is_visible("#freeProgress"), page.inner_text("#free"))
     page, text = popup("downloadable", "download")
     page.evaluate("LanguageModel.broken = true")
     page.click("#useFree")
     page.wait_for_timeout(1100)
     check("popup: a failed download can be tried again", "did not work" in page.inner_text("#free") and page.is_visible("#useFree"), page.inner_text("#free"))
+    page.click("#key summary")
     page.fill("#apiKeyInput", "AIza-b_" + "b" * 32)
     page.click("#saveApiKey")
     page.wait_for_timeout(300)

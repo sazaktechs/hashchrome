@@ -238,7 +238,6 @@ const BUILT_IN_OPTIONS = {
   expectedInputs: [{ type: "text", languages: BUILT_IN_LANGUAGES }],
   expectedOutputs: [{ type: "text", languages: BUILT_IN_LANGUAGES }],
 };
-const NEEDS_KEY = "Chrome's free AI is turned off or cannot run on this computer. Turn it on in Chrome's settings or add an API key.";
 
 async function builtInStatus() {
   return "LanguageModel" in self ? LanguageModel.availability(BUILT_IN_OPTIONS) : "unavailable";
@@ -326,9 +325,8 @@ async function execute() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const { apiKey } = await chrome.storage.local.get("apiKey");
   if (!apiKey) {
-    const status = await builtInStatus();
-    if (status !== "available") {
-      showPopup(status === "unavailable" ? NEEDS_KEY : "Choose how HashChrome should work: free with Chrome's own AI, or with your API key.");
+    if ((await builtInStatus()) !== "available") {
+      showPopup(""); // the popup itself says what to do (free.js)
       return;
     }
   }
@@ -342,8 +340,8 @@ chrome.runtime.onInstalled.addListener((details) => {
   // Check if the event was triggered because of a first-time installation.
   // 'details.reason' can be 'install', 'update', or 'chrome_update'.
   if (details.reason === 'install') {
-    // this page automatically opens when the extension installed
-    chrome.tabs.create({ url: "https://sazaktechs.com/hashchrome.html" });
+    // the popup in a tab: one click sets it up
+    chrome.tabs.create({ url: "popup.html" });
   }
   // Create a context menu that only appears inside text boxes
   chrome.contextMenus.create({

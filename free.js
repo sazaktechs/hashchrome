@@ -1,53 +1,71 @@
-// The popup's part for Chrome's built-in AI: is it there, and the one-time download (needs a click of the user)
+// The popup's main part: Chrome's own AI, free and without a key. The own API key is hidden behind a line below it.
 (() => {
-  const button = document.getElementById("useFree"),
-    progress = document.getElementById("freeProgress"),
-    text = document.getElementById("freeText"),
-    setting = document.getElementById("freeSetting");
+  const byId = (id) => document.getElementById(id);
+  const button = byId("useFree"), progress = byId("freeProgress"), text = byId("freeText"), setting = byId("freeSetting"), key = byId("key");
   // The same options as in background.js
   const languages = ["en", "de", "es", "fr", "ja"];
   const options = {
     expectedInputs: [{ type: "text", languages }],
     expectedOutputs: [{ type: "text", languages }],
   };
-  const KNOWS = "English, German, Spanish, French and Japanese.";
+  const keys = /mac/i.test(navigator.platform) ? "Cmd + Shift + K" : "Ctrl + Shift + K";
+  const HOW = `Write in any text box, then press\n${keys}\nor right-click and choose "Proofread".`;
+  const KNOWS = "For English, German, Spanish, French and Japanese. Other languages need an API key.";
+  const DOWNLOADING = "Downloading… This can take some minutes. You can close this window, Chrome goes on.";
+  let busy = false; // this popup started the download and shows how far it is
+  let shown; // what is shown now
 
   async function show() {
     const { apiKey } = await chrome.storage.local.get("apiKey");
-    const status = "LanguageModel" in self ? await LanguageModel.availability(options) : "unavailable";
-    button.hidden = progress.hidden = true;
-    setting.hidden = status !== "unavailable" || !!apiKey || !("LanguageModel" in self);
-    if (status === "unavailable")
-      text.textContent = apiKey ? "" : "The free AI of Chrome is turned off or cannot run on this computer. Turn on \"Use on-device AI\" in Chrome's settings, or use your own API key.";
-    else if (status === "available")
-      text.textContent = apiKey
-        ? "HashChrome uses your API key. Remove it to use the free AI of Chrome."
-        : `\u2705 Ready, no key needed. Your text stays on this computer. Knows ${KNOWS}`;
-    else {
+    const supported = "LanguageModel" in self;
+    const status = supported ? await LanguageModel.availability(options) : "unavailable";
+    if (busy || shown === status + !!apiKey) return;
+    shown = status + !!apiKey;
+    button.hidden = progress.hidden = setting.hidden = true;
+    if (apiKey) {
+      text.textContent = `\u2705 Ready, with your API key.\n\n${HOW}`;
+      key.open = true;
+    } else if (status === "available") text.textContent = `\u2705 Ready!\n\n${HOW}\n\nYour text stays on this computer.\n${KNOWS}`;
+    else if (status === "downloading") {
+      // started before this popup was opened: Chrome goes on without it, but does not say how far it is
+      progress.hidden = false;
+      progress.removeAttribute("value");
+      text.textContent = DOWNLOADING;
+    } else if (status === "downloadable") {
       button.hidden = false;
-      text.textContent = `Chrome downloads its own AI model once (a few GB). Your text stays on this computer. Knows ${KNOWS}`;
+      text.textContent = `One click, no account. Chrome downloads its own AI once (about 3 GB).\nYour text stays on this computer.\n\n${KNOWS}`;
+    } else if (supported) {
+      // Chrome says the same for a weak computer and for the switch that is off, and the switch can be off from the start
+      setting.hidden = false;
+      text.textContent = 'First turn on one switch in Chrome: "Use on-device AI". Then come back here.\n\nIs it on already? Then this computer cannot run it, and HashChrome needs an API key.';
+    } else {
+      key.open = true;
+      text.textContent = "This Chrome has no AI of its own. Update Chrome, or use an API key.";
     }
-    document.getElementById("free").hidden = !text.textContent;
   }
 
   button.addEventListener("click", async () => {
-    button.hidden = true;
+    busy = button.hidden = true;
     progress.hidden = false;
-    text.textContent = "Downloading… This can take a while.";
+    progress.value = 0;
+    text.textContent = DOWNLOADING;
+    let failed = false;
     try {
       const session = await LanguageModel.create({
         ...options,
         monitor: (m) => m.addEventListener("downloadprogress", (e) => (progress.value = e.loaded)),
       });
       session.destroy();
-      await show();
     } catch (error) {
-      await show();
-      text.textContent = "The download did not work. Please try again. It needs 22 GB of free disk space.";
+      failed = true;
     }
+    busy = false;
+    shown = null;
+    await show();
+    if (failed) text.textContent = "The download did not work. Please try again. Chrome needs about 20 GB of free disk space for it.";
   });
-  // Chrome reports "unavailable" for a weak computer and for the setting that is off, and the setting can be off from the start
   setting.addEventListener("click", () => chrome.tabs.create({ url: "chrome://settings/ai/onDeviceAi" }));
   chrome.storage.onChanged.addListener((changes) => changes.apiKey && show()); // a key was saved or removed
   show();
+  setInterval(show, 2000); // the download ends or the switch changes while the popup is open
 })();
