@@ -62,6 +62,11 @@ HashChrome is a Chrome extension that helps users proofread their messages: free
 ### Test
 `python test/extension.py` loads the extension into Chromium (needs playwright). Chrome's AI model is a stand-in there.
 
+### Release
+- `python pack.py hashchrome.zip` packs the zip for the store.
+- `store/` has everything of the store listing: `texts.py` (descriptions in 9 languages), `pictures.py` (makes `store/pictures/`), `examples.py` (the corrections in the pictures are real answers) and `first-use.mp4`, a video of the first use.
+- `test/real-ai/` runs the corrections with Chrome's real AI.
+
 ### Contribution Guidelines
 - Fork the repository.
 - Create a feature branch: `git checkout -b feature-name`.
