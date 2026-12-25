@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGE = """<input id=t value="helo wrld"><textarea id=a>helo wrld</textarea><input id=e type=email value="a@b.c">
 <input id=p type=password value="secret1"><input id=shown type=text autocomplete="current-password" value="secret2">
 <input id=named type=text name="user_password" value="secret3"><div id=c contenteditable>helo wrld</div>
-<textarea id=ru>Превет, как дила?</textarea><textarea id=tr>yarın saat kaçta geliyon</textarea><textarea id=name>Yesterday I meet with Işık Şahin and we was talking about the new project</textarea><textarea id=name2>Hi Işık, how is you?</textarea><textarea id=empty>  </textarea>"""
+<div id=clink contenteditable>see this <a href="#">link</a></div><div id=cp contenteditable><div>on</div><div>twoo</div></div><textarea id=ru>Превет, как дила?</textarea><textarea id=tr>yarın saat kaçta geliyon</textarea><textarea id=name>Yesterday I meet with Işık Şahin and we was talking about the new project</textarea><textarea id=name2>Hi Işık, how is you?</textarea><textarea id=empty>  </textarea>"""
 READ, NEVER = ["t", "a", "e", "c"], ["p", "shown", "named"]
 FAKE = """status => { self.asked = []; self.LanguageModel = { status,
   availability: async (o) => { self.options = JSON.stringify(o); return LanguageModel.status },
@@ -16,7 +16,7 @@ FAKE = """status => { self.asked = []; self.LanguageModel = { status,
     if (o.monitor) { const t = new EventTarget(); o.monitor(t); for (const x of [0.3, 0.6]) { t.dispatchEvent(Object.assign(new Event('downloadprogress'), { loaded: x })); await new Promise(r => setTimeout(r, 400)) }
       if (LanguageModel.broken) throw new Error('disk'); LanguageModel.status = 'available' }
     return { destroy() { self.destroyed = (self.destroyed || 0) + 1 },
-      prompt: async (x) => { self.asked.push(x); if (LanguageModel.error) throw Object.assign(new Error('x'), { name: LanguageModel.error }); return JSON.stringify({ corrected: 'hello world' }) } } } } }"""
+      prompt: async (x) => { self.asked.push(x); if (LanguageModel.error) throw Object.assign(new Error('x'), { name: LanguageModel.error }); if (LanguageModel.wait) await new Promise(r => setTimeout(r, LanguageModel.wait)); return JSON.stringify({ corrected: LanguageModel.answer ?? 'hello world' }) } } } } }"""
 bad = []
 
 
@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
             page.evaluate("id => { const e = document.getElementById(id); if (id === 'c') getSelection().selectAllChildren(e); else if (e.type !== 'email') e.select() }", field)
         worker.evaluate("() => chrome.storage.local.remove('popupMessage')")
         worker.evaluate("() => execute()")
-        page.wait_for_timeout(250)
+        page.wait_for_timeout(350)
         value = page.evaluate("id => { const e = document.getElementById(id); return e.value ?? e.textContent }", field)
         spinner = page.locator("#page-spinner").count()
         page.close()
@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
             ok = was and (value == "hello world" or field == "e") if field in READ else not was and value.startswith("secret") and "password" in message
             check(f"{kind} {field}", ok and not spinner, (value, message, spinner))
         value, _, _ = proofread("a", select=False)
-        check(f"{kind} without a selection: original and corrected text", "helo wrld" in value and "\n\nhello world" in value, value)
+        check(f"{kind} without a selection: the whole text is replaced", value == "hello world", value)
         broken.append(1)
         value, message, spinner = proofread("a")
         check(f"{kind} error: text untouched, message", value == "helo wrld" and "API key status" in message and not spinner, (value, message))
@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     for field in ("ru", "tr"):
         value, message, spinner = proofread(field)
         check(f"free, {field}: not sent to the model", worker.evaluate("asked.length") == asked)
-        check(f"free, other language ({field}): text untouched, message", "hello" not in value and "Add an API key for other languages" in message and not spinner, (value, message))
+        check(f"free, other language ({field}): text untouched, message", "hello" not in value and "Other languages need an API key" in message and not spinner, (value, message))
     for field in ("name", "name2"):
         value, message, spinner = proofread(field)
         check(f"free: English with a Turkish name is corrected ({field})", value == "hello world" and not message, (value, message))
@@ -112,6 +112,46 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         worker.evaluate("n => { LanguageModel.error = n }", name)
         value, message, spinner = proofread("a")
         check(f"free, {name}: text untouched, message", value == "helo wrld" and words in message and not spinner, (value, message))
+    worker.evaluate("() => { LanguageModel.error = null }")
+
+    # the answer takes seconds: what the user does meanwhile
+    def meanwhile(name, field, do, expect, answer="hello world", select=True, words=""):
+        worker.evaluate("a => { LanguageModel.wait = 500; LanguageModel.answer = a }", answer)
+        worker.evaluate("() => chrome.storage.local.remove('popupMessage')")
+        page = c.new_page()
+        page.goto("https://example.test/")
+        page.focus("#" + field)
+        if select:
+            page.evaluate("id => { const e = document.getElementById(id); id[0] === 'c' ? getSelection().selectAllChildren(e) : e.select() }", field)
+        worker.evaluate("() => { execute() }")
+        page.wait_for_timeout(250)
+        do(page)
+        page.wait_for_timeout(900)
+        value = page.evaluate("[...document.querySelectorAll('input,textarea,div[contenteditable]')].map(e => e.id + '=' + (e.value ?? e.innerText))")
+        message = worker.evaluate("async () => (await chrome.storage.local.get('popupMessage')).popupMessage || ''")
+        check(name, all(x in value for x in expect) and words in message and bool(words) == bool(message), (value, message))
+        page.close()
+    changed = "changed in the meantime"
+    nothing = lambda page: None
+    meanwhile("clicked into another field: the answer goes to the right one", "a", lambda p: p.focus("#p"), ["a=hello world", "p=secret1"])
+    meanwhile("the same in a rich text", "c", lambda p: p.focus("#t"), ["c=hello world", "t=helo wrld"])
+    meanwhile("wrote on meanwhile: nothing is inserted", "a", lambda p: p.fill("#a", "new text"), ["a=new text"], words=changed)
+    meanwhile("message was sent meanwhile: nothing is inserted", "c", lambda p: p.evaluate("document.getElementById('c').textContent = ''"), ["c="], words=changed)
+    asked = worker.evaluate("asked.length")
+    meanwhile("pressed twice: corrected once", "a", lambda p: worker.evaluate("() => { execute() }"), ["a=hello world"])
+    check("pressed twice: asked once", worker.evaluate("asked.length") == asked + 1)
+    meanwhile("empty answer: the text stays", "a", nothing, ["a=helo wrld"], answer=" ", words="did not work")
+    meanwhile("no mistakes: the text stays", "a", nothing, ["a=helo wrld"], answer="helo wrld")
+    meanwhile("rich text with a link and nothing marked: asks to mark", "clink", nothing, ["clink=see this link"], select=False, words="Mark the text")
+    meanwhile("paragraphs are kept", "cp", nothing, ["cp=one\ntwo"], answer="one\ntwo", select=False)
+    check("paragraphs are sent as lines", "on\ntwoo" in worker.evaluate("asked[asked.length - 1]"), worker.evaluate("asked[asked.length - 1]"))
+
+    def undo(page):
+        page.wait_for_timeout(600)
+        page.keyboard.press("Control+z")
+    meanwhile("Ctrl+Z takes it back", "a", undo, ["a=helo wrld"])
+    meanwhile("Ctrl+Z in a rich text", "c", undo, ["c=helo wrld"])
+    worker.evaluate("() => { LanguageModel.wait = 0; LanguageModel.answer = null }")
     check("every session is closed", worker.evaluate("destroyed") == len(worker.evaluate("asked")))
     check("without a key nothing goes to the internet", len(sent) == before)
     check("no password left the page", not any("secret" in x for x in sent + worker.evaluate("asked")))
@@ -132,7 +172,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         return page, page.inner_text("#free")
 
     page, text = popup("unavailable", "not-here")
-    check("popup: says how to turn it on or to use a key", "Use on-device AI" in text and "needs an API key" in text and page.is_visible("#freeSetting") and not page.is_visible("#useFree"), text)
+    check("popup: says how to turn it on or to use a key", "Use on-device AI" in text and "too weak" in text and page.is_visible("#freeSetting") and not page.is_visible("#useFree"), text)
     page, text = popup("available", "ready")
     check("popup: the key is hidden", not page.is_visible("#apiKeyInput") and page.is_visible("#key summary"))
     check("popup: ready", "Ready!" in text and "+ Shift + K" in text and not page.is_visible("#useFree") and not page.is_visible("#freeSetting"), text)

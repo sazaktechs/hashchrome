@@ -11,11 +11,12 @@
 HashChrome is a Chrome extension that helps users proofread their messages: free with the AI model built into Chrome, or with their own OpenAI or Gemini API key.
 
 ### Key Features
-- Without a key: Chrome's built-in AI. It runs on the user's computer and the text never leaves it. English, German, Spanish, French and Japanese; Chrome 138 or newer on a desktop computer that Chrome finds strong enough.
+- Without a key: Chrome's built-in AI. It runs on the user's computer and HashChrome does not send the text anywhere. English, German, Spanish, French and Japanese; Chrome 138 or newer on a desktop computer that Chrome finds strong enough.
 - Or with a key: users enter their OpenAI or Gemini API key in the extension’s popup and save it.
 - Press `Ctrl+Shift+K` (Windows/Linux) or `Cmd+Shift+K` (Mac) to proofread.
 - Alternatively, right-click and select "Proofread."
-- If no text is selected, the entire message is proofread; otherwise, only the selected portion is checked.
+- If no text is selected, the entire message is corrected; otherwise, only the selected portion. Ctrl+Z takes it back.
+- With a key, the text goes directly to OpenAI or Google.
 - Users can verify if their API key is valid and remove it when needed.
 
 <p align="center">

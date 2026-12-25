@@ -255,11 +255,13 @@ async function isOtherLanguage(text) {
 
 async function builtInProofread(text) {
   if (await isOtherLanguage(text))
-    throw new Error("Without a key HashChrome knows English, German, Spanish, French and Japanese. Add an API key for other languages.");
+    throw new Error("For free, HashChrome can correct English, German, Spanish, French and Japanese. Other languages need an API key.");
   let session;
   try {
+    const signal = AbortSignal.timeout(90000);
     session = await LanguageModel.create({
       ...BUILT_IN_OPTIONS,
+      signal,
       initialPrompts: [
         {
           role: "system",
@@ -269,56 +271,32 @@ async function builtInProofread(text) {
       ],
     });
     const answer = await session.prompt(`Correct this text:\n\n${text}`, {
+      signal,
       responseConstraint: { type: "object", properties: { corrected: { type: "string" } }, required: ["corrected"], additionalProperties: false },
     });
     return JSON.parse(answer).corrected;
   } catch (error) {
     throw new Error(
       error.name === "QuotaExceededError"
-        ? "This text is too long for Chrome's built-in AI. Select a part of it."
-        : "Chrome's built-in AI could not check this text. Please try again.",
+        ? "This text is too long. Mark a smaller part and try again."
+        : "That did not work. Please try again.",
     );
   } finally {
     session?.destroy();
   }
 }
 
+// Runs in the page. Returns false if a text is still being checked
 function showSpinner() {
-  let spinner = document.createElement('div');
-  spinner.id = 'page-spinner';
-  spinner.innerHTML = `
-      <div style="position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);">
-          <div class="spinner"></div>
-      </div>`;
-  const style = document.createElement('style');
-  style.textContent = `
-      .spinner {
-          border: 4px solid rgba(0, 0, 0, 0.1);
-          width: 48px;
-          height: 48px;
-          border-radius: 50%;
-          border-left-color: #09f;
-          animation: spin 1s ease infinite;
-      }
-      @keyframes spin {
-          0% {
-              transform: rotate(0deg);
-          }
-          100% {
-              transform: rotate(360deg);
-          }
-      }
-      #page-spinner {
-          position: fixed;
-          top: 0;
-          left: 0;
-          width: 100%;
-          height: 100%;
-          background-color: rgba(255, 255, 255, 0.1);
-          z-index: 9999;
-      }`;
-  document.head.appendChild(style);
-  document.body.appendChild(spinner);
+  if (document.getElementById("page-spinner")) return false;
+  const box = document.createElement("div");
+  box.id = "page-spinner";
+  box.style.cssText =
+    "position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:#00a9d3;color:#fff;font:15px Arial,sans-serif;padding:12px 22px;border-radius:24px;box-shadow:0 3px 14px rgba(0,0,0,.35)";
+  box.textContent = "Checking your text… This can take a few seconds.";
+  document.body.appendChild(box);
+  box.animate([{ opacity: 1 }, { opacity: 0.65 }, { opacity: 1 }], { duration: 1400, iterations: Infinity });
+  return true;
 }
 
 async function execute() {
@@ -331,7 +309,14 @@ async function execute() {
     }
   }
   const target = { tabId: tab.id };
-  await chrome.scripting.executeScript({ target, func: showSpinner });
+  let started;
+  try {
+    [started] = await chrome.scripting.executeScript({ target, func: showSpinner });
+  } catch (error) {
+    showPopup("HashChrome cannot work on this page.");
+    return;
+  }
+  if (!started.result) return; // the last text is still being checked
   await chrome.scripting.executeScript({ target, func: proofreadInPage, args: [apiKey ? atob(apiKey) : null] });
 }
 
@@ -399,29 +384,6 @@ async function proofreadInPage(apiKey) {
     return (await response.json()).candidates[0].content.parts[0].text;
   }
 
-  // Replaces the selection, or adds the text at the cursor
-  function insert(text) {
-    const element = document.activeElement;
-    if (element.isContentEditable) {
-      const selection = window.getSelection();
-      if (!selection.rangeCount) return;
-      const range = selection.getRangeAt(0);
-      range.deleteContents();
-      const node = document.createTextNode(text);
-      range.insertNode(node);
-      range.setStartAfter(node);
-      range.setEndAfter(node);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    } else if (typeof element.selectionStart === "number") {
-      const { selectionStart, selectionEnd, value } = element;
-      element.value = value.slice(0, selectionStart) + text + value.slice(selectionEnd);
-      element.selectionStart = element.selectionEnd = selectionStart + text.length;
-      element.focus();
-      element.dispatchEvent(new InputEvent("input", { bubbles: true })); // the site notices the change
-    }
-  }
-
   try {
     const element = document.activeElement;
     if (!element) return;
@@ -434,8 +396,18 @@ async function proofreadInPage(apiKey) {
     }
     if (!isInput && element.tagName !== "TEXTAREA" && !element.isContentEditable) return;
 
-    const selected = window.getSelection().toString();
-    const text = selected || (element.isContentEditable ? element.textContent : element.value);
+    // Remember what is checked: the answer takes seconds, and the user may write or click somewhere else meanwhile
+    const rich = element.isContentEditable;
+    const read = () => (rich ? element.innerText : element.value);
+    const before = read();
+    const range = rich && getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
+    const { selectionStart: start, selectionEnd: end } = element; // null in fields like email
+    const selected = rich ? getSelection().toString() : before.slice(start ?? 0, end ?? 0);
+    if (rich && !selected && element.querySelector("a, img, table, blockquote, ul, ol")) {
+      showPopup("Mark the text you want to correct, then try again."); // or links, quotes and signatures would be lost
+      return;
+    }
+    const text = selected || before;
     if (!text.trim()) return;
 
     let corrected;
@@ -447,14 +419,42 @@ async function proofreadInPage(apiKey) {
         return;
       }
     } else {
-      const answer = await chrome.runtime.sendMessage({ action: "builtInProofread", text });
-      if (answer.error) {
-        showPopup(answer.error);
+      const answer = await chrome.runtime.sendMessage({ action: "builtInProofread", text }).catch(() => null);
+      if (!answer || answer.error) {
+        showPopup(answer?.error || "That did not work. Please try again.");
         return;
       }
       corrected = answer.text;
     }
-    insert(selected ? corrected : "\n\n" + corrected); // without a selection the corrected text comes below the original
+    if (!corrected?.trim()) {
+      showPopup("That did not work. Please try again.");
+      return;
+    }
+    if (!element.isConnected || read() !== before || (selected && rich && range.toString() === "")) {
+      showPopup("The text was changed in the meantime. Please try again.");
+      return;
+    }
+    corrected = corrected.replace(/\s+$/, "") + text.match(/\s*$/)[0]; // the same end as before
+    if (corrected === text) {
+      document.getElementById("page-spinner").textContent = "\u2705 No mistakes found";
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return;
+    }
+
+    // Put it in place of the checked text, in a way that Ctrl+Z can take back and that editors notice
+    element.focus();
+    if (rich) {
+      const place = range && selected ? range : document.createRange();
+      if (!selected) place.selectNodeContents(element);
+      getSelection().removeAllRanges();
+      getSelection().addRange(place);
+      await new Promise((resolve) => setTimeout(resolve, 50)); // editors like the one of WhatsApp read the selection a moment later
+    } else if (selected) element.setSelectionRange(start, end);
+    else element.select();
+    if (!document.execCommand("insertText", false, corrected) && !rich) {
+      element.value = selected ? before.slice(0, start) + corrected + before.slice(end) : corrected;
+      element.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    }
   } finally {
     document.getElementById("page-spinner")?.remove();
   }

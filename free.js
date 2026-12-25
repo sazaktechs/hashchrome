@@ -9,9 +9,9 @@
     expectedOutputs: [{ type: "text", languages }],
   };
   const keys = /mac/i.test(navigator.platform) ? "Cmd + Shift + K" : "Ctrl + Shift + K";
-  const HOW = `Write in any text box, then press\n${keys}\nor right-click and choose "Proofread".`;
-  const KNOWS = "For English, German, Spanish, French and Japanese. Other languages need an API key.";
-  const DOWNLOADING = "Downloading… This can take some minutes. You can close this window, Chrome goes on.";
+  const HOW = `Click into the text you wrote, for example an e-mail. Then press\n${keys}\nor right-click there and choose "Proofread with HashChrome".\n\nTo correct only a part, mark it first. Read the result before you send it: AI can make mistakes.`;
+  const KNOWS = "For English, German, Spanish, French and Japanese.";
+  const DOWNLOADING = "Downloading… This takes some minutes. Keep Chrome open. You can close this page and come back with a click on the HashChrome icon.";
   let busy = false; // this popup started the download and shows how far it is
   let shown; // what is shown now
 
@@ -25,7 +25,7 @@
     if (apiKey) {
       text.textContent = `\u2705 Ready, with your API key.\n\n${HOW}`;
       key.open = true;
-    } else if (status === "available") text.textContent = `\u2705 Ready!\n\n${HOW}\n\nYour text stays on this computer.\n${KNOWS}`;
+    } else if (status === "available") text.textContent = `\u2705 Ready!\n\n${HOW}\n\n${KNOWS}`;
     else if (status === "downloading") {
       // started before this popup was opened: Chrome goes on without it, but does not say how far it is
       progress.hidden = false;
@@ -33,11 +33,11 @@
       text.textContent = DOWNLOADING;
     } else if (status === "downloadable") {
       button.hidden = false;
-      text.textContent = `One click, no account. Chrome downloads its own AI once (about 3 GB).\nYour text stays on this computer.\n\n${KNOWS}`;
+      text.textContent = `Free, no account. Chrome downloads what it needs once (large, about 3 GB, best on Wi-Fi).\n\nHashChrome does not send your text anywhere.\n\n${KNOWS}`;
     } else if (supported) {
       // Chrome says the same for a weak computer and for the switch that is off, and the switch can be off from the start
       setting.hidden = false;
-      text.textContent = 'First turn on one switch in Chrome: "Use on-device AI". Then come back here.\n\nIs it on already? Then this computer cannot run it, and HashChrome needs an API key.';
+      text.textContent = 'One setting in Chrome must be on. Press the blue button, turn on "Use on-device AI" and come back here.\n\nIs it on already? Then update Chrome. If that does not help, this computer is too weak or too full for the free version (it needs 22 GB of free space).';
     } else {
       key.open = true;
       text.textContent = "This Chrome has no AI of its own. Update Chrome, or use an API key.";
@@ -62,7 +62,7 @@
     busy = false;
     shown = null;
     await show();
-    if (failed) text.textContent = "The download did not work. Please try again. Chrome needs about 20 GB of free disk space for it.";
+    if (failed) text.textContent = "The download did not work. Please try again. If it fails again, the computer may be too full: Chrome wants 22 GB of free space.";
   });
   setting.addEventListener("click", () => chrome.tabs.create({ url: "chrome://settings/ai/onDeviceAi" }));
   chrome.storage.onChanged.addListener((changes) => changes.apiKey && show()); // a key was saved or removed
