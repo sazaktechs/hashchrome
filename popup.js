@@ -179,6 +179,7 @@ document.addEventListener('DOMContentLoaded', function () {
       iconMessage.textContent = "\u26A0"; // Unicode escape for ⚠️
       iconMessage.style.color = "yellow";
       document.getElementById("message").textContent = message;
+      chrome.storage.local.remove("popupMessage"); // shown once, not again the next time
     }
   });
 
@@ -210,7 +211,7 @@ document.addEventListener('DOMContentLoaded', function () {
       document.getElementById('message').style.color = "red";
       document.getElementById("message").textContent = "This field cannot be empty!";
     }
-    else if (!(/^sk-proj-[A-Za-z0-9_-]{30,}$/.test(apiKeyValue) || /^[a-zA-Z0-9]{30,}$/.test(apiKeyValue))) {
+    else if (!(/^sk-proj-[A-Za-z0-9_-]{30,}$/.test(apiKeyValue) || /^(?!sk-)[a-zA-Z0-9_.-]{30,}$/.test(apiKeyValue))) {
       messageContainer.style.display = "grid";
       messageContainer.style.visibility = 'visible';
       iconMessage.textContent = "\u26A0"; // Unicode escape for ⚠️
@@ -223,7 +224,7 @@ document.addEventListener('DOMContentLoaded', function () {
       try {
         if (/^sk-proj-[A-Za-z0-9_-]{30,}$/.test(apiKeyValue)) {
           model = "gpt-4o-mini";
-        } else if (/^[a-zA-Z0-9]{30,}$/.test(apiKeyValue)) {
+        } else if (/^(?!sk-)[a-zA-Z0-9_.-]{30,}$/.test(apiKeyValue)) {
           model = "gemini-flash-lite-latest";
         }
       } catch (error) {
